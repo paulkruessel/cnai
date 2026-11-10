@@ -217,10 +217,25 @@ Dadurch wird direkt bei der Definition des Tools markiert, dass das Tool schreib
 ```bash
 docker compose restart campus-mcp
 docker compose run --rm -e LLM_MODEL=qwen2.5:3b app messen.py prompts/agent.v1.yaml prompts/agent.v2.yaml workflow
+Modell: qwen2.5:3b · 13 Aufgaben
+
+Variante                  Antwort  Werkz.  ungültig  Fehler  Abbruch  Aufrufe Ø  Tokens Ø  Dauer Ø
+agent.v1.yaml               4/13    8/13          0       0        0        0.5      1629     5.0s
+agent.v2.yaml               3/13    8/13          0       0        0        0.8      3273     8.2s
+workflow                    2/13    7/13          0       1        0        0.8       432     4.6s
+
 Richtige Antworten nach Typ:
 Variante                       datum      direkt      wissen mehrschritt  schreibend        ohne       fehlt
 agent.v1.yaml                    2/4         1/1         0/4         0/1         0/1         0/1         1/1
 agent.v2.yaml                    0/4         1/1         1/4         0/1         0/1         0/1         1/1
-workflow                         1/4         1/1         0/4         0/1         0/1         0/1         1/1
+workflow                         1/4         0/1         0/4         0/1         0/1         0/1         1/1
 ```
-Die Hebel haben kaum was gebracht. v1 hat tatsächlich durch Raten mehr
+Die Hebel haben kaum was gebracht. v1 hat tatsächlich durch Raten mehr richtige Antworten erzielt als v2.
+
+### Aufgabe 3.2
+Der Agent war insgesamt erfolgreicher als der Workflow und eignet sich besonders für Aufgaben, bei denen mehrere Werkzeuge flexibel kombiniert werden müssen. Der Workflow ist bei klar vorhersehbaren Standardpfaden im Vorteil, weil er weniger Modellentscheidungen benötigt.
+
+Problematisch war, dass der Agent trotz der starken Anweisung, bei Bedarf mehrere Werkzeuge zu verwenden, in unseren Tests nie mehr als ein Werkzeug benutzt hat. Dadurch konnten mehrschrittige Aufgaben nicht zuverlässig bearbeitet werden, wobei die genaue Ursache für dieses Verhalten unklar bleibt.
+
+### Aufgabe 3.3
+Für den Agenten würden wir `qwen2.5:3b` wählen, da es mit 4/13 richtigen Antworten besser als `llama3.2:3b` mit 3/13 abgeschnitten hat. Für den Workflow würden wir ebenfalls `qwen2.5:3b` verwenden, da es in der Messung 2/13 Aufgaben korrekt gelöst hat und damit die einzige dafür vorliegende Vergleichsmessung liefert.
