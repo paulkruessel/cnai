@@ -50,7 +50,12 @@ def speichern(sitzung: Sitzung) -> Path:
     # Für Fortgeschrittene: Was passiert mit dem alten Checkpoint, wenn das
     # Programm mitten im Schreiben abstürzt? Schreibt erst in eine .tmp-Datei
     # und benennt sie dann um (Path.replace).
-    raise NotImplementedError("TODO 4a: speichern()")
+    ORDNER.mkdir(parents=True, exist_ok=True)
+    temp_path = pfad(sitzung.id).with_suffix(".tmp")
+    with open(temp_path, "w", encoding="utf-8") as f:
+        json.dump(asdict(sitzung), f, ensure_ascii=False, indent=2)
+    temp_path.replace(pfad(sitzung.id))
+    return pfad(sitzung.id)
 
 
 def laden(sitzungs_id: str) -> Sitzung | None:
@@ -59,7 +64,12 @@ def laden(sitzungs_id: str) -> Sitzung | None:
     #
     # Gibt es pfad(sitzungs_id) nicht, gebt None zurück. Sonst JSON lesen und
     # daraus wieder eine Sitzung machen: Sitzung(**daten).
-    raise NotImplementedError("TODO 4a: laden()")
+    datei = pfad(sitzungs_id)
+    if not datei.exists():
+        return None
+    with open(datei, "r", encoding="utf-8") as f:
+        daten = json.load(f)
+    return Sitzung(**daten)
 
 
 def kuerzen(nachrichten: list[dict], max_nachrichten: int = MAX_NACHRICHTEN) -> list[dict]:

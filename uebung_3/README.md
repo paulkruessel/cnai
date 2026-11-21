@@ -239,3 +239,139 @@ Problematisch war, dass der Agent trotz der starken Anweisung, bei Bedarf mehrer
 
 ### Aufgabe 3.3
 Für den Agenten würden wir `qwen2.5:3b` wählen, da es mit 4/13 richtigen Antworten besser als `llama3.2:3b` mit 3/13 abgeschnitten hat. Für den Workflow würden wir ebenfalls `qwen2.5:3b` verwenden, da es in der Messung 2/13 Aufgaben korrekt gelöst hat und damit die einzige dafür vorliegende Vergleichsmessung liefert.
+
+# Teil 4
+
+### Aufgabe 4.1
+```bash
+docker compose run --rm app orchestrator.py --sitzung kim --verlauf
+                                                                    0.1s
+user      Ist O-108 am Freitag um 14 Uhr frei?
+assistant → raum_frei({"raum":"O-108","datum":"2026-11-05"})
+tool      O-108 am 2026-11-05 (donnerstag): frei um 11:30, 15:45, 17:30. Belegt: 08:00 (Webapplikationen), 09:45 (Webapplikationen), 14:00 (Tutorium).
+assistant Leider ist O-108 am Freitag um 14 Uhr belegt.
+user      Und um 9:45?
+assistant → raum_buchen({"datum":"2026-11-05","uhrzeit":"09:45","raum":"O-108","name":"CNAI Vorlesung"})
+tool      ABGELEHNT: Der Nutzer hat raum_buchen nicht bestätigt. Das Werkzeug wurde daherNICHT ausgeführt, es wurde also auch nichts verändert. Versuche es NICH
+assistant Es tut uns leid, aber die Aktion wurde abgebrochen.
+```
+
+Der Agent ruft zwar ein falsches Werkzeug auf, scheint sich aber nun tatsächlich an die vorherige Frage zu erinnern
+
+### Aufgabe 4.1.1
+
+Die Reihenfolge der Rollen ist system -> user -> assistant -> tool -> assistant -> user -> assistant -> tool -> assistant. Das Ergebnis eines Tool-Aufrufs kann anhand seiner ID eindeutig bestimmt werden.
+
+### Aufgabe 4.1.2
+```bash
+docker compose run --rm app agent.py "Ist O-108 am Freitag um 14 Uhr frei?"                                                    
+
+  → raum_frei(raum='O-108', datum='2026-11-05')
+  ← O-108 am 2026-11-05 (donnerstag): frei um 11:30, 15:45, 17:30. Belegt: 08:00 (Webapplikationen), 09:45 (Webapplikationen), 14:00 (Tutorium).
+
+Leider ist O-108 am Freitag um 14 Uhr nicht frei.
+
+  1 Werkzeugaufrufe · 2 Modellaufrufe · 1330 Eingabe-Tokens · 29.9 s · llama3.2:3b
+
+docker compose run --rm app agent.py "Und um 9:45?"            
+
+  ? Soll ich raum_buchen(raum='O-108', datum='2026-11-05', uhrzeit='09:45', name='um 9:45') ausführen? [j/N] n
+  → raum_buchen(raum='O-108', datum='2026-11-05', uhrzeit='09:45', name='um 9:45')  [abgelehnt]
+  ← ABGELEHNT: Der Nutzer hat raum_buchen nicht bestätigt. Das Werkzeug wurde daherNICHT ausgeführt, es wurde also auch nichts verändert. Versuche es NICHT erneut, …
+
+Es tut mir leid, aber ich habe keine Informationen über die Verfügbarkeit des Raumes O-108 um 9:45.
+
+  1 Werkzeugaufrufe · 2 Modellaufrufe · 1327 Eingabe-Tokens · 39.4 s · llama3.2:3b
+```
+Er versucht zwar auch die richtige Funktion aufzurufen aber an der Antwort erkennt man dass er die vorherige Frage nicht kennt, Er weiß nicht dass es um den Freitag geht.
+
+### Aufgabe 4.1.3
+
+Tokens Frage 1: 1689 Eingabe-Tokens gesamt
+Tokens Frage 2: 3670 Eingabe-Tokens gesamt
+Die zweite Frage verwendet etwas mehr Tokens als die erste, vermutlich weil der Kontext durch die erinnerung an die erste Frage größer ist.
+
+```bash
+docker compose run --rm app orchestrator.py --sitzung kim2 "Ist O-108 am Freitag um 14 Uhr frei?" --fenster 2 
+                                                                       0.1s
+  → raum_frei(raum='O-108', datum='2026-11-05')
+  ← O-108 am 2026-11-05 (donnerstag): frei um 11:30, 15:45, 17:30. Belegt: 08:00 (Webapplikationen), 09:45 (Webapplikationen), 14:00 (Tutorium).
+
+Leider ist O-108 am Freitag um 14 Uhr belegt.
+
+  Sitzung kim2 · fertig · 5 Nachrichten · 2 Modellaufrufe · 1689 Eingabe-Tokens gesamt · llama3.2:3b
+
+docker compose run --rm app orchestrator.py --sitzung kim2 "Und um 9:45?" --fenster 2                        
+
+  ? Soll ich raum_buchen(uhrzeit='09:45', name='CNAI Vorlesung', raum='O-108', datum='2026-11-05') ausführen? [j/N] n
+  → raum_buchen(uhrzeit='09:45', name='CNAI Vorlesung', raum='O-108', datum='2026-11-05')  [abgelehnt]
+  ← ABGELEHNT: Der Nutzer hat raum_buchen nicht bestätigt. Das Werkzeug wurde daherNICHT ausgeführt, es wurde also auch nichts verändert. Versuche es NICHT erneut, …
+
+Es tut mir leid, aber die Aktion wurde abgebrochen.
+
+  Sitzung kim2 · fertig · 9 Nachrichten · 4 Modellaufrufe · 3376 Eingabe-Tokens gesamt · llama3.2:3b
+```
+Bei Frage 2 werden nun weniger Tokens verbraucht, kuerzen beginnt mirt einer nachricht der Person da eine Antwort eines Tools das Modell verwirren würde (zb kennt es nicht die ID)
+
+### Aufgabe 4.1.4
+
+in ausfuehren speichern wir nach jedem Schritt, wir können also maximal den letzten ungespeicherten Schritt (bspw. Werkzeugaufruf) verlieren.
+
+### Aufgabe 4.2
+```bash
+docker compose run --rm app orchestrator.py --sitzung kim "Dann buch mir den Raum von vorhin für 14 Uhr, für die Lerngruppe Kim."
+
+  ⏸ Wartet auf Bestätigung: raum_buchen({"datum":"2026-11-05","uhrzeit":"14:00","name":"Kim","raum":"O-108"})
+    Weiter mit:  orchestrator.py --sitzung kim --bestaetigen   (oder --ablehnen)
+
+  Sitzung kim · wartet_auf_bestaetigung · 16 Nachrichten · 7 Modellaufrufe · 10309 Eingabe-Tokens gesamt · llama3.2:3b
+
+docker compose run --rm app orchestrator.py --sitzung kim --bestaetigen
+  → raum_buchen(datum='2026-11-05', uhrzeit='14:00', name='Kim', raum='O-108')  [wert]
+  ← Fehler: O-108 ist am 2026-11-05 (donnerstag) um 14:00 belegt. Frei sind noch: 11:30, 15:45, 17:30.
+
+Antwort: Leider ist O-108 am Freitag um 14 Uhr belegt.
+
+  Sitzung kim · fertig · 18 Nachrichten · 8 Modellaufrufe · 11238 Eingabe-Tokens gesamt · llama3.2:3b
+```
+
+### Aufgabe 4.2.1
+Checkpoint während des Wartens:
+```json
+"status": "wartet_auf_bestaetigung",
+  "offene_aktion": {
+    "id": "call_8ph1vpd9",
+    "function": {
+      "arguments": "{\"datum\":\"2026-11-05\",\"uhrzeit\":\"14:00\",\"raum\":\"O-108\",\"name\":\"Kim\"}",
+      "name": "raum_buchen"
+    },
+    "type": "function",
+    "index": 0
+  },
+  "antwort": "",
+  "modellaufrufe": 3,
+  "eingabe_tokens": 3138,
+  "ausgabe_tokens": 86
+```
+Die Daten stimmen überein, doch einem User anzuzeigen welche Argumente der Aufruf haben soll ist wichtig falls dies einmal nicht stimmt.
+
+### Aufgabe 4.2.2
+```bash
+docker compose run --rm app orchestrator.py --sitzung kim3 --ablehnen   
+  → raum_buchen({"datum":"2026-11-05","uhrzeit":"09:45","raum":"O-108","name":"CNAI Vorlesung"})  [abgelehnt]
+  ← Abgelehnt: Die Person hat diese Aktion nicht bestätigt. Führe sie nicht aus.
+
+O-108 ist am Freitag um 9:45 Uhr belegt.
+
+  Sitzung kim3 · fertig · 9 Nachrichten · 4 Modellaufrufe · 3627 Eingabe-Tokens gesamt · llama3.2:3b
+```
+Das Modell versteht die Ablehnung falsch und denkt sie bedeute der Raum sei belegt.
+
+### Aufgabe 4.2.3
+Es wird nicht doppelt gebucht da nach einmal bestätigen der Checkpoint nicht mehr auf "wartet_auf_bestaetigung" gesetzt ist. Einen Fehlgeschlagenen Aufruf fängt dies jedoch nicht ab, in diesem Fall ist die Transaktion möglciherweise nur teilweise ausgeführt und eine weitere Ausführung legt einen neuen Eintrag an. Dies kann nicht durch das Modell sondern nur durch die Implementierung des Tools gewährleistet werden, dieses muss idempotent sein.
+
+### Aufgabe 4.2.4
+Wenn ein Nutzer das Terminal/die Website/.. schließt, während der Agent auf Bestätigung wartet -> er hängt für immer und der User kann diesen Zustand nicht beenden. Mit dem Checkpoint kann die Anwendung wieder aufgerufen werden und die Bestätigung/Ablehnung gegeben werden.
+
+Ähnlich ist es wenn der Agent abstürzt oder vorzeitig beendet wird. Die Session ist dann verloren, mit Checkpoint kann an der letzten gespeicherten Stelle fortgefahren werden.
+
