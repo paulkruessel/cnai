@@ -55,7 +55,21 @@ def merken(fakt: str) -> str:
     #    speichern, sondern "Schon gespeichert: ..." zurückgeben
     #  - schon MAX_FAKTEN Einträge: "Fehler: ..."
     #  - sonst: "Gespeichert: <fakt>"
-    return "Fehler: merken ist noch nicht umgesetzt (TODO 4c)."
+    if not fakt or len(fakt) > MAX_LAENGE:
+        return f"Fehler: Fakt ist leer oder zu lang (max. {MAX_LAENGE} Zeichen)."
+    
+    fakten = laden()
+    if len(fakten) >= MAX_FAKTEN:
+        return f"Fehler: Maximal {MAX_FAKTEN} Fakten erlaubt."
+    
+    fakt_lower = fakt.lower()
+    for f in fakten:
+        if f["fakt"].lower() == fakt_lower:
+            return f"Schon gespeichert: {fakt}"
+    
+    fakten.append({"fakt": fakt, "erstellt": heute_iso()})
+    speichern(fakten)
+    return f"Gespeichert: {fakt}"
 
 
 def erinnerungen() -> str:
@@ -65,7 +79,15 @@ def erinnerungen() -> str:
     # Eine nummerierte Liste aller Fakten, eine Zeile pro Fakt, etwa
     # "1. Die Person isst vegetarisch. (seit 2026-11-03)". Ist das Memory
     # leer, ein Satz, der das sagt.
-    return "Fehler: erinnerungen ist noch nicht umgesetzt (TODO 4c)."
+    fakten = laden()
+    if not fakten:
+        return "Noch keine Fakten gespeichert."
+    
+    ausgabe = []
+    for i, f in enumerate(fakten, 1):
+        ausgabe.append(f"{i}. {f['fakt']} (seit {f['erstellt']})")
+    
+    return "\n".join(ausgabe)
 
 
 def memory_prompt() -> str:
