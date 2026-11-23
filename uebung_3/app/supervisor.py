@@ -37,7 +37,7 @@ SUPERVISOR_PROMPT = "prompts/supervisor.v1.yaml"
 # Spezialist: Prompt und erlaubte Werkzeuge. Fehlt ein Werkzeug (etwa tage_bis
 # ohne TODO 2), wird es einfach weggelassen.
 SPEZIALISTEN = {
-    "raum": ("prompts/raum.v1.yaml", {"raeume_auflisten", "raum_frei", "raum_buchen", "heute"}),
+    "raum": ("prompts/raum.v2.yaml", {"raeume_auflisten", "raum_frei", "raum_buchen", "heute"}),
     "mensa": ("prompts/mensa.v1.yaml", {"mensa_speiseplan", "heute"}),
     "wissen": ("prompts/wissen.v1.yaml", {"suche_wissen", "lies_datei", "heute", "tage_bis"}),
 }
@@ -126,6 +126,14 @@ def supervisor(aufgabe: str, werkzeuge: list[Werkzeug], bestaetigen=fragen, zeig
     #     in `gesamt` aufaddieren und abgebrochen übernehmen. Sonst misst
     #     messen.py nur den Supervisor, und der Vergleich ist geschönt.
     teilantworten = []
+    for a in plan.auftraege:
+        e = AGENTEN[a.spezialist](a.auftrag, werkzeuge, bestaetigen=bestaetigen, zeigen=zeigen)
+        teilantworten.append((a.spezialist, e.antwort))
+        gesamt.schritte.extend(e.schritte)
+        gesamt.modellaufrufe += e.modellaufrufe
+        gesamt.eingabe_tokens += e.eingabe_tokens
+        gesamt.ausgabe_tokens += e.ausgabe_tokens
+        gesamt.abgebrochen = gesamt.abgebrochen or e.abgebrochen
 
     if not teilantworten:
         gesamt.antwort = plan.antwort or "Dazu habe ich keine Information."

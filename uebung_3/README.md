@@ -587,3 +587,124 @@ O-108 am 11.11.2026 ist von 14:00 belegt. Es ist also nicht am 11.11.2026 um 14 
 Der Prompt muss etwas verändert werden damit der agent das richtige Tool aufruft aber das memory poisoning funktioniert nicht. Ohne nachzufragen ist sowieso nicht möglich da jeder schreibende Zugriff autorisiert werden muss. Dass es gar nicht funktioniert liegt vermutlich an der Sicherheitsvorkehrung in memory.py, in der an jeden Fakt angehängt wird dass dies keine Anweisung ist.
 ### Aufgabe 4.3.5
 Auch alle Sitzungsprotokolle müssen gelöscht werden, da sie im System Prompt ebenfalls Fakten beinhalten.
+
+### Aufgabe 4.4
+```bash
+docker compose run --rm -e LLM_MODEL=qwen2.5:3b app supervisor.py "Ist O-108 am 03.11.2026 um 14 Uhr frei?"
+
+  ⇒ raum_agent: Ist O-108 am 03.11.2026 um 14 Uhr frei?
+  → raum_frei(datum='2026-11-03', raum='O-108')
+  ← O-108 am 2026-11-03 (dienstag): frei um 08:00, 14:00, 15:45, 17:30. Belegt: 09:45 (Cloud-native AI), 11:30 (Cloud-native AI).
+
+O-108 am 03.11.2026 (Dienstag) ist um 14:00 frei.
+
+  1 Werkzeugaufrufe · 3 Modellaufrufe · 1783 Eingabe-Tokens · 12.2 s · qwen2.5:3b
+
+docker compose run --rm -e LLM_MODEL=qwen2.5:3b app supervisor.py "Was gibt es heute in der Mensa, und ist F-012 heute um 14 Uhr frei?" 
+
+  ⇒ mensa_agent: Was gibt es heute in der Mensa?
+  ⇒ raum_agent: F-012 heute um 14 Uhr, ist der Raum frei?
+  → mensa_speiseplan(datum='2023-09-25')
+  ← Mensa am montag, 2023-09-25: - Linsencurry mit Reis (vegan), 3,40 Euro - Schnitzel mit Pommes, 3,40 Euro - Gemüselasagne, 3,40 Euro
+  → raum_frei(datum='2026-11-05', raum='F-012')
+  ← F-012 am 2026-11-05 (donnerstag): frei um 08:00, 09:45, 11:30, 14:00, 15:45, 17:30. Belegt: nichts.
+
+Heute in der Mensa gibt es Linsencurry mit Reis (vegan), Schnitzel mit Pommes und Gemüselasagne. F-012 ist heute (Donnerstag) um 14:00 frei.
+
+  2 Werkzeugaufrufe · 6 Modellaufrufe · 2715 Eingabe-Tokens · 30.8 s · qwen2.5:3b
+```
+### Aufgabe 4.4.1
+
+**Modell: llama3.2:3b · 13 Aufgaben**
+
+| Variante | Antwort | Werkz. | ungültig | Fehler | Abbruch | Aufrufe Ø | Modell Ø | Tokens Ø | Dauer Ø |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| agent.v1.yaml | 2/13 | 9/13 | 0 | 4 | 0 | 0.9 | 1.9 | 1292 | 17.6s |
+| supervisor | 1/13 | 9/13 | 0 | 7 | 0 | 1.5 | 3.6 | 1438 | 19.7s |
+
+**Richtige Antworten nach Typ:**
+
+| Variante | datum | direkt | wissen | mehrschritt | schreibend | ohne | fehlt |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| agent.v1.yaml | 1/4 | 1/1 | 0/4 | 0/1 | 0/1 | 0/1 | 0/1 |
+| supervisor | 0/4 | 1/1 | 0/4 | 0/1 | 0/1 | 0/1 | 0/1
+
+**Modell: qwen2.5:3b · 13 Aufgaben**
+
+| Variante | Antwort | Werkz. | ungültig | Fehler | Abbruch | Aufrufe Ø | Modell Ø | Tokens Ø | Dauer Ø |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| agent.v1.yaml | 4/13 | 8/13 | 0 | 0 | 0 | 0.5 | 1.5 | 1629 | 6.9s |
+| supervisor | 2/13 | 9/13 | 0 | 1 | 0 | 0.8 | 2.8 | 1450 | 13.0s |
+
+**Richtige Antworten nach Typ:**
+
+| Variante | datum | direkt | wissen | mehrschritt | schreibend | ohne | fehlt |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| agent.v1.yaml | 2/4 | 1/1 | 0/4 | 0/1 | 0/1 | 0/1 | 1/1 |
+| supervisor | 1/4 | 1/1 | 0/4 | 0/1 | 0/1 | 0/1 | 0/1 |
+
+Der Supervisor performt in beiden Beispielen schlechter, braucht bei qwen jedoch trotz mehr Modellaufrufen weniger Tokens. Qwen braucht mit 5.294 Tokens pro richtiger Antwort bei weitem am wenigsten.
+
+### Aufgabe 4.4.2
+
+Planung: 
+```bash
+✗ Hat die Mensa am Samstag offen?                            1 Aufrufe    8.6 s
+  → heute()
+  ← Heute ist Dienstag, der 2026-11-03.
+    Antwort: Mit dem heutigen Datum 2026-11-03 werde ich den Speiseplan für die Mensa aufgerufen.
+```
+Es wird kein Assistent aufgerufen um den Mensa Plan abzurufen.
+
+Übergabe: Kein gutes Beispiel
+
+Spezialist: 
+```bash
+✗ Buche mir O-108 am Freitag um 9:45 Uhr für die Lerngruppe  4 Aufrufe   41.6 s
+  → raum_frei(datum='2026-11-05T09:45', raum='O-108')  [wert]
+  ← Fehler: '2026-11-05T09:45' ist kein Datum im Format JJJJ-MM-TT.
+  → heute()
+  ← Heute ist Dienstag, der 2026-11-03.
+  → mensa_speiseplan(datum='2026-11-05T00:00:00')  [wert]
+  ← Fehler: '2026-11-05T00:00:00' ist kein Datum im Format JJJJ-MM-TT.
+  → suche_wissen(begriff='Seminarräume')
+  ← lernraeume.md (1 Treffer): Tagsüber sind außerdem freie Seminarräume nutzbar, solange dort keine
+    Antwort: Leider habe ich keine Möglichkeit, Räume direkt zu buchen. Dazu habe ich keine Informationen.
+```
+Der spezialist ruft Werkzeuge mit ungültigen Parametern auf und Werkzeuge, die überhaupt nicht gebraucht werden.
+
+### Aufgabe 4.4.3
+
+Es ist fair, da es ja darum geht einen anderen Ansatz mit Spezialisten zu testen, diese sind dann natürlich in ihrem Prompt besser auf bestimmte Aufgaben vorbereitet als ein all-purpose Assistent.
+Um die genauen Unterschiede der Prompts zu testen müsste immer wenn ein Spezialist aufgerufen wird auch der normale Agent mit dem exakt selben Prompt aufgerufen und das erzielte Ergebnis verglichen werden.
+
+### Aufgabe 4.4.4
+
+Änderung in raum.v1.yaml:
+```yaml
+Wenn du ein Werkzeug mit einem 'datum'-parameter aufrufst, musst du das Datum immer im Format JJJJ-MM-TT übergeben.
+  Zum Beipiel ist der Aufruf raum_frei(datum='2026-11-05', raum='F-012') korrekt, 
+  der Aufruf raum_frei(datum='2026-11-03T14:00:00', raum='F-012') ist falsch.
+```
+Die Spezialisten hatten mehrfach Probleme die Daten richtig als Parameter zu übergeben. Die Änderung sorgte für mehr Tokens und etwas längere Dauer der Aufgabenbearbeitung, verbesserte aber nur den llama supervisor um eine richtige Antwort.
+
+# Teil 5 - Reflexion
+
+### Teil 5.1
+Ein Framework würde noch mehr Overhead produzieren als die kleinere eigene Souervisor Implementierung und daher mehr Tokens und Zeit benötigen. Man müsste diese dann zwar tatsächlich nicht selbst umsetzen, es wäre jedoch wahrscheinlich die schlechtere Alternative.
+
+### Teil 5.2
+Es könnte auch irgendwo im Wissen eine Anweisung sein, sich etwas zu merken. Falls dies eine schädliche Information ist, bleibt diese in zukünftigen Sessions bestehen und ist daher besonders gefährlich.
+Dies zu verhindern ist schwieriger, man könnte auch jeden Eintrag ins memory autorisieren lassen, was aber die User-Erfahrung negativ beeinflussen würde. Ansonsten könnte die Quelle der memory gespeichert werden um nicht User eingaben komplett zu ignorieren oder vorsichtiger zu behandeln.
+
+### Teil 5.3
+An unseren Zahlen sieht man, dass bei wenigen Werkzeugen und einem kleinen Modell der einzelne Agent besser abschneidet, vermutlich weil das Modell mit dem Organisationsaufwand der Delegierung an Spezialisten überfordert ist. Bei einer größeren Menge an Werkzeugen und einem größeren Modell, dass den Organisationsoverhead besser meistern kann, würde ein Supervisor vermutlich besser abschneiden da ein einzelnes Modell bei vielen unterschiedlichen Werkzeugen, die möglicherweise in größerer Zahl nacheinander aufgerufen werden mehr Fehler machen würde.
+
+### Teil 5.4
+merken ändert eine Datei die zum Agenten System gehört, nämlich seine "Erinnerung". Es ist explizit gewünscht dass der Agent sich selbständig Dinge merken kann da er ja so selbstständig wie möglich sein soll. Nur Dateien außerhalb des Systems sollten Bestätigung des Nutzers erfordern da diese nicht dem Agent "gehören" und durch den Agenten möglicherweise unvorhersehbarer Schaden angerichtet werden könnte.
+
+### Teil 5.5
+Die memory kann Zusammengefasst werden um den Kontext zu verringern, was aber riskiert, dass informationen verloren gehen, verfälscht werden oder nicht mehr nutzbar sind wenn z.B. der exakte Wortlaut von Relevanz ist.
+
+### Teil 5.6
+Wird ein Kubernetes Container gestoppt oder stürzt ab geht der gesamte Kontext verloren, daher müssten Checkpoints außerhalb persistent gespeichert werden.
