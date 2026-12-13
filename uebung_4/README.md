@@ -1,0 +1,80 @@
+# Abgabe Übungsblatt 4
+
+## Projektstart
+### Namespace anlegen und Modell herunterladen
+```bash
+kubectl config use-context kind-cnai
+kubectl apply -f k8s/00-namespace.yaml
+kubectl config set-context --current --namespace campus
+kubectl apply -f k8s/10-modelle.yaml
+kubectl logs -f job/modell-download
+```
+### API-Key als Secret anlegen
+```bash
+python -c "import secrets; print(secrets.token_hex(16))"
+kubectl create secret generic llm-key --from-literal=LLM_API_KEY=<dein-api-key>
+```
+### Model Server starten
+```bash
+kubectl apply -f k8s/20-modell.yaml
+kubectl get pods -l app=modell -w
+```
+
+
+# Teil 1
+## Teil 1.1
+```bash
+python app/frag.py --sitzung kim --verlauf
+  user      Ist O-108 am Freitag um 14 Uhr frei?
+  assistant → raum_frei({"raum": "O-108", "datum": "2023-04-14"})
+  tool      O-108 am 2023-04-14 (freitag): frei um 08:00, 09:45, 11:30, 14:00, 15:45, 17:30. Belegt: nichts.
+  assistant Ja, O-108 am Freitag um 14 Uhr ist frei.
+  user      Dann buch ihn mir für 14 Uhr, für die Lerngruppe Kim.
+  assistant → raum_buchen({"raum": "O-108", "datum": "2023-04-14", "uhrzeit": "14:00", "name": "Lerngruppe Kim"})
+  tool      Gebucht: O-108 am 2023-04-14 (freitag) um 14:00 für Lerngruppe Kim.
+  assistant Gebucht: O-108 am Freitag um 14 Uhr für die Lerngruppe Kim.
+  Status fertig · gelesen von Pod campus-api-7df7c5ffd6-2gdfx
+```
+## Aufgabe 1
+
+| Bestandteil in Übung 3 (`compose.yaml`) | Umsetzung in Übung 4 (Kubernetes) | Kubernetes-Ressourcen | Bemerkung / Änderung |
+| :--- | :--- | :--- | :--- |
+| `ollama` (LLM-Laufzeitumgebung) | `modell` (`llama-server` aus `llama.cpp`) | `Deployment` (`modell`), `Service` (`modell`), `Secret` (`llm-key`) | Ollama fällt weg und wird durch einen eigenen Model Server (`llama-server`) mit OpenAI-API und API-Key-Schutz ersetzt. |
+| `ollama-pull` / `modell-pull` (Einmal-Service zum Laden des Modells) & Docker-Volume | `modell-download` & `modelle` | `Job` (`modell-download`), `PersistentVolumeClaim` (`modelle`) | Lädt `Qwen2.5-3B-Instruct` (Q4_K_M) einmalig herunter und speichert die GGUF-Datei dauerhaft auf dem PVC. |
+| `campus-mcp` (MCP-Werkzeugserver) | `campus-mcp` | `Deployment` (`campus-mcp`), `Service` (`campus-mcp`) | Läuft als eigener Pod mit fester Image-Version (`cnai-campus-mcp:4.0`) und ist clusterintern unter `campus-mcp:8000` erreichbar. |
+| `app` (Orchestrator als CLI-Befehl `docker compose run --rm app ...`) | `campus-api` (`app/api.py`) | `Deployment` (`campus-api`), `Service` (`campus-api`) | Statt einzelner Terminal-Prozesse läuft der Orchestrator jetzt dauerhaft als HTTP-Webservice auf Port `8001`. |
+| `.env`-Datei (Konfiguration & Secrets) | `campus-config`& `llm-key` | `ConfigMap` (`campus-config`), `Secret` (`llm-key`) | Unkritische Einstellungen (`LLM_BASE_URL`, `LLM_MODEL`, `MCP_URL`, `HEUTE`, `PROMPT`) liegen in der ConfigMap, der `LLM_API_KEY` getrennt im Secret. |
+| Lokale Bind-Mounts (`./app/sitzungen`, `./app/memory.json`) & In-Memory-Buchungen | Zustandsspeicher Valkey *(folgt in Teil 2)* | `Deployment` (`zustand`), `Service` (`zustand`) | Lokale Dateien und RAM-Dicts funktionieren mit mehreren Replikas nicht mehr und werden ab Teil 2 durch Valkey ersetzt. |
+
+#### Was ganz weggefallen ist
+- Ollama: Wurde komplett entfernt und durch `llama-server` ersetzt, um Modellparameter (`--ctx-size`, `--parallel`, `--cache-ram`) und Metriken direkt steuern zu können.
+- Interaktive CLI-Aufrufe (`orchestrator.py` mit `input()`): Im Cluster gibt es kein Terminal pro Nutzeranfrage; Bestätigungen und Ablehnungen laufen stattdessen als eigene HTTP-Endpunkte (`POST /sitzungen/<id>/bestaetigen` bzw. `/ablehnen`).
+- Supervisor (TODO 4d aus Übung 3): Wird in Übung 4 nicht mehr benötigt, da `campus-api` den Ablauf direkt über HTTP-Endpunkte und Checkpoints steuert.
+
+
+## Aufgabe 2
+In 20-modell.yaml werden 2 CPUs minimum requested, das maximum sind 4. Wir brauchen 4, da wir mit --threads 4 maximal 4 parallele
+Threads festlegen die sonst nicht tatsächlich gleichzeitig laufen könnten, aus dem selben Grund wären mehr als 4 unnötig und hätten 
+keinen weiteren Vorteil.
+
+Die Memory wird mit mindestens 3Gi und maximal 4 Gi requested. Der benötigte Speicher setzt sich aus Größe der Gewichte und des
+KV-Caches zusammen. Die Gewichte Datei qwen2.5-3b-instruct-q4_k_m.gguf ist 2104932768 Bytes groß (kubectl exec deployment/modell -- ls -la /models/), der KV-Chache kann folgendermaßen berechnet werden: Qwen2.5-3B-Instruct hat 36 Schichten mit 2 KV-Köpfen mit je 128 werten.
+Wir wollen 4096 Tokens pro Slot bei 4 slots, also "--ctx-size" - "16384".
+Daher ist die benötigte größe 2 (K und V) × 36 × 2 × 128 × 2 Byte = 36.864 Byte = 36 KiB pro Token, 16384 Token plätze × 36 KiB = 576 MiB
+
+Durch --cache-ram 512 kommen noch maximal 512 MiB für den Prompt-Cache hinzu, so kommt man auf mind. ca. 3 GiB Bedarf. Ein GiB als Puffer 
+nach oben gibt uns die Grenze die in Limits gesetzt wird.
+
+### tatsächlicher Verbrauch:
+nach dem Start: 
+```bash
+kubectl exec deployment/modell -- cat /sys/fs/cgroup/memory/memory.stat | Select-String -Pattern "^(rss|cache) "
+
+cache 2106085376 # ~1,96 GiB (entspricht den Modellgewichten von 2,10 GB)
+rss 2016227328 # ~1,88 GiB (KV-Cache 576 MiB + Prompt-Cache/Rechenpuffer)
+```
+
+## Aufgabe 3
+Wenn der Model Server neu startet (nach einem Absturz oder Update), benötigt er eine Weile, um die Modellgewichte 
+zu laden. Würde GET /bereit den Model Server prüfen, würden in dieser Zeit alle Replikas von campus-api als unready 
+markiert und von Kubernetes komplett aus dem Routing genommen.

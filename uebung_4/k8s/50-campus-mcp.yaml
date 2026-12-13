@@ -1,0 +1,75 @@
+# Übung 4, Teil 1 und 2: der MCP-Server aus Übung 3.
+#
+# Vorlage: VL_9/labor/k8s/10-campus-mcp.yaml. Neu: Einstellungen aus der
+# ConfigMap, ein eigenes Image mit Versionsnummer, später zwei Replikas.
+#
+# Image bauen und laden (im Ordner uebung_4):
+#   docker build -t cnai-campus-mcp:4.0 campus_mcp
+#   kind load docker-image cnai-campus-mcp:4.0 --name cnai
+#
+# Anwenden:   kubectl apply -f k8s/50-campus-mcp.yaml
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: campus-mcp
+  namespace: campus
+  labels:
+    app: campus-mcp
+spec:
+  replicas: 1      # Teil 2: auf 2 erhöhen, wenn die Buchungen in Valkey liegen
+  selector:
+    matchLabels:
+      app: campus-mcp
+  template:
+    metadata:
+      labels:
+        app: campus-mcp
+    spec:
+      containers:
+        - name: campus-mcp
+          image: cnai-campus-mcp:4.0
+          imagePullPolicy: IfNotPresent
+          # TODO 1b: alle Einträge der ConfigMap campus-config als
+          # Umgebungsvariablen übernehmen (envFrom). Der Server braucht HEUTE,
+          # ab Teil 2 auch REDIS_URL.
+          envFrom:
+            - configMapRef:
+                name: campus-config
+          ports:
+            - containerPort: 8000
+              name: mcp
+          # TODO 1b: Readiness- und Liveness-Probe. In VL 9 gab es nur
+          # tcpSocket. Ab Teil 2 hat euer Server einen Endpunkt /health
+          # (TODO 2c), dann ist eine httpGet-Probe besser. Warum? -> Da tcpSocket nur prüft ob Port offen ist, nicht ob tatsächlich anfragen verarbeitet werden
+          # TODO 1b: Requests und Limits
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          readinessProbe:
+            tcpSocket:
+              port: mcp
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: mcp
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: campus-mcp
+  namespace: campus
+spec:
+  selector:
+    app: campus-mcp
+  ports:
+    - name: mcp
+      port: 8000
+      targetPort: mcp

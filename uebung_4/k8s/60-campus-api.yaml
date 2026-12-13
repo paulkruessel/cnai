@@ -1,0 +1,100 @@
+# Übung 4, Teil 1 und 2: der Orchestrator als Web-Service.
+#
+# In Übung 3 war die App ein Kommandozeilenprogramm (orchestrator.py), in VL 9
+# ein Job. Jetzt läuft app/api.py dauerhaft und nimmt Anfragen über HTTP an
+# (Port 8001, Endpunkte siehe Kopf von api.py).
+#
+# Image bauen und laden (im Ordner uebung_4):
+#   docker build -t cnai-app:4.0 app
+#   kind load docker-image cnai-app:4.0 --name cnai
+#
+# Anwenden:   kubectl apply -f k8s/60-campus-api.yaml
+# Testen:     kubectl port-forward service/campus-api 8001:8001
+#             python app/frag.py --health
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: campus-api
+  namespace: campus
+  labels:
+    app: campus-api
+spec:
+  replicas: 1      # Teil 2: auf 2 erhöhen
+  # TODO 1c: Rollout-Strategie. Beim Update soll immer mindestens die
+  # gewünschte Zahl Pods bereit sein (strategy.rollingUpdate: maxSurge, maxUnavailable).
+  # Und: Eine Antwort des Agenten dauert auf CPU oft eine Minute. Wie lange
+  # darf ein Pod beim Beenden laufende Anfragen noch fertig machen?
+  # (spec.template.spec.terminationGracePeriodSeconds, Standard 30 s)
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: campus-api
+  template:
+    metadata:
+      labels:
+        app: campus-api
+    spec:
+      terminationGracePeriodSeconds: 120
+      containers:
+        - name: api
+          image: cnai-app:4.0
+          imagePullPolicy: IfNotPresent
+          args: ["api.py"]               # ENTRYPOINT im Dockerfile ist python
+          # TODO 1c: Umgebung. Alle Einträge aus der ConfigMap campus-config,
+          # dazu LLM_API_KEY aus dem Secret llm-key und PYTHONUNBUFFERED=1,
+          # damit print() sofort im Log erscheint.
+          envFrom:
+            - configMapRef:
+                name: campus-config
+          env:
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: llm-key
+                  key: LLM_API_KEY
+            - name: PYTHONUNBUFFERED
+              value: "1"
+          ports:
+            - containerPort: 8001
+              name: http
+          # TODO 1c: Readiness-Probe auf /bereit, Liveness-Probe auf /health.
+          # Lest in api.py nach, was die beiden prüfen. Warum prüft keine von
+          # beiden, ob der Model Server antwortet?
+          # TODO 1c: Requests und Limits
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          readinessProbe:
+            httpGet:
+              path: /bereit
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: campus-api
+  namespace: campus
+spec:
+  selector:
+    app: campus-api
+  ports:
+    - name: http
+      port: 8001
+      targetPort: http
