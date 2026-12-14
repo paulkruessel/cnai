@@ -14,10 +14,25 @@ kubectl logs -f job/modell-download
 python -c "import secrets; print(secrets.token_hex(16))"
 kubectl create secret generic llm-key --from-literal=LLM_API_KEY=<dein-api-key>
 ```
-### Model Server starten
+### 3. Eigene Images bauen und in den kind-Cluster laden (nach Teil 3.3: cnai-app:4.2)
+```bash
+docker build -t cnai-app:4.1 app
+docker build -t cnai-campus-mcp:4.1 campus_mcp
+kind load docker-image cnai-app:4.1 cnai-campus-mcp:4.1 --name cnai
+```
+
+### Alle Dienste im Cluster starten
 ```bash
 kubectl apply -f k8s/20-modell.yaml
-kubectl get pods -l app=modell -w
+kubectl apply -f k8s/30-zustand.yaml
+kubectl apply -f k8s/40-campus-config.yaml -f k8s/50-campus-mcp.yaml -f k8s/60-campus-api.yaml
+kubectl get pods -w
+```
+
+Sobald alle Pods im Status `1/1 Running` sind, in einem **zweiten Terminal** den lokalen Zugriff öffnen:
+```bash
+kubectl port-forward service/campus-api 8001:8001
+python app/frag.py --health
 ```
 
 
