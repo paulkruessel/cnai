@@ -78,3 +78,40 @@ rss 2016227328 # ~1,88 GiB (KV-Cache 576 MiB + Prompt-Cache/Rechenpuffer)
 Wenn der Model Server neu startet (nach einem Absturz oder Update), benötigt er eine Weile, um die Modellgewichte 
 zu laden. Würde GET /bereit den Model Server prüfen, würden in dieser Zeit alle Replikas von campus-api als unready 
 markiert und von Kubernetes komplett aus dem Routing genommen.
+
+# Teil 2
+
+## Teil 2.1
+```batch
+ kubectl logs -f job/replika-test
+✓ Pods hinter campus-api: {'campus-api-7df7c5ffd6-wcskq': 16, 'campus-api-7df7c5ffd6-2gdfx': 14}
+✓ Frage von Pod campus-api-7df7c5ffd6-wcskq: Status wartet_auf_bestaetigung {'werkzeug': 'raum_buchen', 'argumente': '{"raum": "O-108", "datum": "2026-11-06", "uhrzeit": "08:00", "name": "Testgruppe 3181"}'}
+✗ Sitzung lesen 10-mal: NICHT gefunden auf campus-api-7df7c5ffd6-2gdfx: 5, gefunden auf campus-api-7df7c5ffd6-wcskq: 5
+    Bestätigung [409] von Pod campus-api-7df7c5ffd6-2gdfx: Die Sitzung wartet auf keine Bestätigung (Status fertig).
+    Bestätigung [200] von Pod campus-api-7df7c5ffd6-wcskq: Der Raum O-108 ist für die Testgruppe 3181 am 06. November 2026 um 08:00 Uhr gebucht.
+✗ Zwei gleichzeitige Bestätigungen: Statuscodes [200, 409] (erwartet [200, 409]), aber Pod campus-api-7df7c5ffd6-2gdfx kannte die Sitzung gar nicht
+✗ Werkzeugergebnisse im Checkpoint, 6-mal gelesen: [None, None, None, 1, None, None] (erwartet jedes Mal 1, None = nicht gefunden)
+✓ Buchung in raum_frei sichtbar: 6 von 6 Abfragen
+✗ raum_buchen zweimal mit denselben Argumenten: Fehler: O-108 ist am 2026-11-06 (freitag) um 08:00 belegt. Frei sind noch: 09:45, 11:30, 1
+✓ raum_buchen mit anderem Namen: Fehler: O-108 ist am 2026-11-06 (freitag) um 08:00 belegt. Frei sind noch: 09:45, 11:30, 1
+
+4 von 8 Prüfungen bestanden.
+```
+
+### Aufgabe 1
+Sitzung lesen 10-mal: schlägt 5 mal fehl weil die Abfrage auf den zweiten Pod geleitet wird der Zustand liegt aber nur im ersten Pod.
+Zwei gleichzeitige Bestätigungen: Einmal wird auf den richtigen Pod bestätigt -> 200, einmal auf dem falschen, dessen Zustand erwartet
+aber keine Bestätigung -> 409
+Werkzeugergebnisse im Checkpoint, 6-mal gelesen: Ähnlich wie Sitzung lesen 10-mal, werkzeigergebnis liegt nur lokal im ersten Pod, wenn
+die Abfrage auf den falschen geleitet wird gibt es kein Ergebnis zu lesen.
+raum_buchen zweimal mit denselben Argumenten: Der raum wird gebucht und im campus mcp pod wird das gespeichert, eine zweite identische
+Anfrage schlägt fehl da keine Idempotenz implementiert ist.
+
+### Aufgabe 2
+kubectl exec deployment/campus-api -- python mcp_werkzeuge.py -> Session termination failed: 404, 
+kubectl logs -l app=campus-mcp --tail=20 -> 404 Fehler, z.B. INFO: 10.244.0.7:45502 - "GET /mcp HTTP/1.1" 404 Not Found
+Werden die Anfragen an den falschen MCP Pod geleitet findet er die Session nicht (unterschiedliche Session IDs) -> Not Found Fehler
+(Zustand liegt wieder im speicher des Pods)
+
+## Teil 2.2
+
