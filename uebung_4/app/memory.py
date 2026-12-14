@@ -1,8 +1,8 @@
 """Langzeit-Memory: Fakten über die Person, die eine Sitzung überleben.
 
 Kurzzeit-Memory ist der Verlauf einer Sitzung (sitzung.py). Langzeit-Memory
-ist hier eine kleine JSON-Datei, memory.json, mit Sätzen wie
-"Ich esse vegetarisch." oder "Meine Lerngruppe heißt Kim".
+liegt in Valkey unter dem Schlüssel "memory" (ohne REDIS_URL lokal in
+memory.json) und enthält Sätze wie "Ich esse vegetarisch." oder "Meine Lerngruppe heißt Kim".
 
   - Der Agent schreibt selbst hinein, mit dem Werkzeug merken(fakt).
   - Vor jeder Frage lädt der Orchestrator alle Fakten in den System-Prompt
@@ -20,6 +20,7 @@ import json
 import os
 from datetime import date
 from pathlib import Path
+from speicher import verbindung
 
 from werkzeuge import Werkzeug
 
@@ -34,12 +35,20 @@ def heute_iso() -> str:
 
 def laden() -> list[dict]:
     """Alle gespeicherten Fakten, als Liste von {"fakt": ..., "erstellt": ...}."""
+    r = verbindung()
+    if r is not None:
+        roh = r.get("memory")
+        return json.loads(roh) if roh else []
     if not DATEI.exists():
         return []
     return json.loads(DATEI.read_text(encoding="utf-8"))
 
 
 def speichern(fakten: list[dict]) -> None:
+    r = verbindung()
+    if r is not None:
+        r.set("memory", json.dumps(fakten, ensure_ascii=False))
+        return
     DATEI.write_text(json.dumps(fakten, ensure_ascii=False, indent=1), encoding="utf-8")
 
 

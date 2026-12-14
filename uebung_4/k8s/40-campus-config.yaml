@@ -25,4 +25,4 @@ data:
   PROMPT: "prompts/agent.v1.yaml"
   # Teil 2: erst eintragen, wenn sitzung.py, memory.py und der MCP-Server
   # Valkey benutzen können (TODO 2a bis 2c):
-  # REDIS_URL: "redis://zustand:6379/0"
+  REDIS_URL: "redis://zustand:6379/0"

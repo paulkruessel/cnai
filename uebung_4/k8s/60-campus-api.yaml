@@ -20,7 +20,7 @@ metadata:
   labels:
     app: campus-api
 spec:
-  replicas: 1      # Teil 2: auf 2 erhöhen
+  replicas: 2     # Teil 2: auf 2 erhöhen
   # TODO 1c: Rollout-Strategie. Beim Update soll immer mindestens die
   # gewünschte Zahl Pods bereit sein (strategy.rollingUpdate: maxSurge, maxUnavailable).
   # Und: Eine Antwort des Agenten dauert auf CPU oft eine Minute. Wie lange
@@ -42,7 +42,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
         - name: api
-          image: cnai-app:4.0
+          image: cnai-app:4.1
           imagePullPolicy: IfNotPresent
           args: ["api.py"]               # ENTRYPOINT im Dockerfile ist python
           # TODO 1c: Umgebung. Alle Einträge aus der ConfigMap campus-config,

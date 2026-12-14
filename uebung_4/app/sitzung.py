@@ -10,13 +10,14 @@ um später genau an derselben Stelle weiterzumachen.
   status          "laeuft", "wartet_auf_bestaetigung", "fertig" oder "abgebrochen"
   offene_aktion   der schreibende Werkzeugaufruf, der auf ein Ja oder Nein wartet
 
-Ein Checkpoint ist die Sitzung als JSON-Datei unter sitzungen/<id>.json.
-Frameworks wie LangGraph nennen das "Checkpointer". Mehr ist es nicht.
+Gespeichert wird die Sitzung als JSON in Valkey unter sitzung:<id>
+(ohne REDIS_URL lokal als Datei unter sitzungen/<id>.json).
 """
 
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from speicher import verbindung
 
 ORDNER = Path("sitzungen")
 MAX_NACHRICHTEN = 20  # Kurzzeit-Fenster: so viele Nachrichten sieht das Modell höchstens
@@ -41,15 +42,11 @@ def pfad(sitzungs_id: str) -> Path:
 
 
 def speichern(sitzung: Sitzung) -> Path:
-    """Schreibt die Sitzung als JSON nach sitzungen/<id>.json (Checkpoint)."""
-    # TODO 4a (Teil 1): Checkpoint schreiben
-    #
-    # Legt den ORDNER an, falls es ihn nicht gibt, und schreibt asdict(sitzung)
-    # als JSON nach pfad(sitzung.id). ensure_ascii=False hält Umlaute lesbar.
-    # Gebt den Pfad zurück.
-    # Für Fortgeschrittene: Was passiert mit dem alten Checkpoint, wenn das
-    # Programm mitten im Schreiben abstürzt? Schreibt erst in eine .tmp-Datei
-    # und benennt sie dann um (Path.replace).
+    """Speichert die Sitzung in Valkey (sitzung:<id>) oder lokal als JSON-Datei.s"""
+    r = verbindung()
+    if r is not None:
+        r.set(f"sitzung:{sitzung.id}", json.dumps(asdict(sitzung), ensure_ascii=False))
+        return pfad(sitzung.id)
     ORDNER.mkdir(parents=True, exist_ok=True)
     temp_path = pfad(sitzung.id).with_suffix(".tmp")
     with open(temp_path, "w", encoding="utf-8") as f:
@@ -60,10 +57,10 @@ def speichern(sitzung: Sitzung) -> Path:
 
 def laden(sitzungs_id: str) -> Sitzung | None:
     """Liest eine gespeicherte Sitzung. Gibt None zurück, wenn es sie nicht gibt."""
-    # TODO 4a (Teil 1): Checkpoint lesen
-    #
-    # Gibt es pfad(sitzungs_id) nicht, gebt None zurück. Sonst JSON lesen und
-    # daraus wieder eine Sitzung machen: Sitzung(**daten).
+    r = verbindung()
+    if r is not None:
+        roh = r.get(f"sitzung:{sitzungs_id}")
+        return Sitzung(**json.loads(roh)) if roh is not None else None
     datei = pfad(sitzungs_id)
     if not datei.exists():
         return None

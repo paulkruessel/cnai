@@ -115,3 +115,62 @@ Werden die Anfragen an den falschen MCP Pod geleitet findet er die Session nicht
 
 ## Teil 2.2
 
+### Aufgabe 1
+```batch
+kubectl logs -f job/replika-test
+✓ Pods hinter campus-api: {'campus-api-57b995f559-6ctpw': 13, 'campus-api-57b995f559-9nwgj': 17}
+✓ Frage von Pod campus-api-57b995f559-9nwgj: Status wartet_auf_bestaetigung {'werkzeug': 'raum_buchen', 'argumente': '{"raum": "O-108", "datum": "2026-11-06", "uhrzeit": "09:45", "name": "Testgruppe 8353"}'}
+✓ Sitzung lesen 10-mal: gefunden auf campus-api-57b995f559-6ctpw: 6, gefunden auf campus-api-57b995f559-9nwgj: 4
+    Bestätigung [409] von Pod campus-api-57b995f559-9nwgj: Die Sitzung wird gerade bearbeitet (Sperre). Später noch einmal versuchen.
+    Bestätigung [200] von Pod campus-api-57b995f559-9nwgj: Der Raum O-108 ist für den Tag 2026-11-06 (Freitag) um 09:45 Uhr gebucht für die Testgruppe 8353.
+✓ Zwei gleichzeitige Bestätigungen: Statuscodes [200, 409] (erwartet [200, 409])
+✓ Werkzeugergebnisse im Checkpoint, 6-mal gelesen: [1, 1, 1, 1, 1, 1] (erwartet jedes Mal 1, None = nicht gefunden)
+✓ Buchung in raum_frei sichtbar: 6 von 6 Abfragen
+✓ raum_buchen zweimal mit denselben Argumenten: Gebucht: O-108 am 2026-11-06 (freitag) um 09:45 für Testgruppe 8353.
+✓ raum_buchen mit anderem Namen: Fehler: O-108 ist am 2026-11-06 (freitag) um 09:45 belegt. Frei sind noch: 08:00, 11:30, 1
+
+8 von 8 Prüfungen bestanden.
+```
+Sitzung lesen 10-mal: Die Sitzung liegt nicht mehr lokal im Pod sondern bei Valkey -> egal welcher Pod die Anfrage bekommt, er kann
+die Sitzung mit der ID finden
+
+Zwei gleichzeitige Bestätigungen: Wir kriegen zwar die gleichen
+Codes, es passiert aber etwas anderes: Beide Bestätigungen können
+von beiden Pods verarbeitet werden, der Fehler tritt nicht auf,
+weil Pod 2 die Sitzung nicht kennt und mit der Bestätigung nichts
+anfangen kann, sondern weil er genau weiß worauf sich die Bestätigung
+bezieht und das bereits eine eingegangen ist, da der Zustand im
+Valkey liegt und er durch die Sperre erst nach der Bearbeitung der
+Bestätigung durch Pod 1 in der Session weiter machen kann.
+
+Werkzeugergebnisse im Checkpoint, 6-mal gelesen: Auch hier: Zustand nun im Valkey, ergebnisse sind für jeden Pod sichtbar
+
+raum_buchen zweimal mit denselben Argumenten: Unser neue Idempotenz
+sorgt dafür, dass auch beim zweiten mal die selbe antwort kommt.
+
+### Aufgabe 2
+Die Sperre verhindert, dass zwei Pods gleichzeitig and der selben
+Session arbeiten. Gäbe es sie nicht, könnten z.B. zwei Bestätigungen
+gleichzeitig geschickt und von zwei unterschiedlichen Pods
+entgegengenommen werden, dann würden beide das Tool nutzen und der
+jeweilige Werkzeugaufruf doppelt stattfinden. Sie muss nach einer gewissen Zeit verfallen, da es passieren könnte, dass ein Pod
+während er sie hält abstürzt, dann wäre die Session sonst für
+immer gesperrt.
+
+### Aufgabe 3
+Zunächst erscheint die Idempotenz so sinnvoll, die selbe Anfrage für
+die selbe Lerngruppe sollte nicht als Fehler zurückkommen, wenn ja 
+eine erfolgreiche Buchung existiert, da es die gleiche Anfrage ist.
+Wenn aber jemand anderes zufällig den gleichen Namen wählt und den
+gleichen Slot buchen will, haben wir ein Problem da nun zwei
+unterschiedliche User beide glauben ihre Buchung sei erfolgreich
+gewesen. Eine eindeutige ID würde dieses Problem lösen. Eine
+identische Anfrage mit identischer ID kann als genau gleich behandelt
+und von einer identischen Anfrage eines anderen Users mit anderer
+ID unterschieden werden, der dann wieder einen Fehler erhält.
+
+### Aufgabe 4
+RWO(ReadWriteOnce) bedeutet genau ein Node darf gleichzeitig ein
+Volume lesen und schreiben. Unser cluster läuft in einem Node,
+bei mehreren Nodes würde das aber scheitern da der Zugriff auf das
+PVC durch einen zweiten Node fehlschlagen würde.

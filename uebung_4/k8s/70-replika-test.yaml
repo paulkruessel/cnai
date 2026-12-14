@@ -21,7 +21,7 @@ spec:
       restartPolicy: Never
       containers:
         - name: test
-          image: cnai-app:4.0
+          image: cnai-app:4.1
           imagePullPolicy: IfNotPresent
           args: ["replika_test.py"]
           envFrom:

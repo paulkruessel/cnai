@@ -17,7 +17,7 @@ metadata:
   labels:
     app: campus-mcp
 spec:
-  replicas: 1      # Teil 2: auf 2 erhöhen, wenn die Buchungen in Valkey liegen
+  replicas: 2      # Teil 2: auf 2 erhöhen, wenn die Buchungen in Valkey liegen
   selector:
     matchLabels:
       app: campus-mcp
@@ -28,7 +28,7 @@ spec:
     spec:
       containers:
         - name: campus-mcp
-          image: cnai-campus-mcp:4.0
+          image: cnai-campus-mcp:4.1
           imagePullPolicy: IfNotPresent
           # TODO 1b: alle Einträge der ConfigMap campus-config als
           # Umgebungsvariablen übernehmen (envFrom). Der Server braucht HEUTE,
@@ -51,12 +51,14 @@ spec:
               cpu: "500m"
               memory: "256Mi"
           readinessProbe:
-            tcpSocket:
+            httpGet:
+              path: /health
               port: mcp
             initialDelaySeconds: 3
             periodSeconds: 5
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /health
               port: mcp
             initialDelaySeconds: 10
             periodSeconds: 10

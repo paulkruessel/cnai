@@ -7,16 +7,23 @@ unser Agent, aber genauso Claude Desktop, Cursor oder der MCP Inspector.
 Transport: Streamable HTTP unter http://<host>:8000/mcp
 
 Die Daten sind ausgedacht und liegen in belegung.json und speiseplan.json.
-Buchungen landen nur im Arbeitsspeicher und sind nach einem Neustart weg.
+Buchungen landen nur  als Fallback im Arbeitsspeicher und sind nach einem Neustart weg,
+mit gesetzer REDIS_URL werden sie in Valkey unter buchung:<raum>:<datum>:<uhrzeit> gespeichert
+und bleiben bei Neustarts erhalten.
 """
 
 import json
 from datetime import date
 from pathlib import Path
 
+import os
+from functools import cache
+
+import redis
+
 from mcp.server.fastmcp import FastMCP
 from starlette.requests import Request
-from starlette.responses import PlainTextResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 
 HIER = Path(__file__).parent
 BELEGUNG = json.loads((HIER / "belegung.json").read_text(encoding="utf-8"))
@@ -29,7 +36,16 @@ WOCHENTAGE = ["montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samsta
 # Buchungen von Studierenden: {(raum, datum, slot): name}
 buchungen: dict[tuple[str, str, str], str] = {}
 
-mcp = FastMCP("campus", host="0.0.0.0", port=8000)
+mcp = FastMCP("campus", host="0.0.0.0", port=8000, stateless_http=True)
+REDIS_URL = os.environ.get("REDIS_URL", "")
+
+
+@cache
+def verbindung() -> redis.Redis | None:
+    """Eine Verbindung pro Prozess. decode_responses: str statt bytes."""
+    if not REDIS_URL:
+        return None
+    return redis.Redis.from_url(REDIS_URL, decode_responses=True, socket_timeout=5)
 
 
 def _wochentag(datum: str) -> str:
@@ -40,9 +56,17 @@ def _belegt(raum: str, datum: str) -> dict[str, str]:
     """Alle belegten Slots eines Raums an einem Datum, mit Grund."""
     plan = BELEGUNG["raeume"].get(raum, {})
     belegt = dict(plan.get(_wochentag(datum), {}))
-    for (r, d, slot), name in buchungen.items():
-        if r == raum and d == datum:
-            belegt[slot] = f"gebucht von {name}"
+    r = verbindung()
+    if r is not None:
+        for schluessel in r.scan_iter("buchung:*"): _, r_key, d_key, slot = schluessel.split(":", 3)
+        if r_key == raum and d_key == datum:
+            name = r.get(schluessel)
+            if name:
+                belegt[slot] = f"gebucht von {name}"
+    else:
+        for (r, d, slot), name in buchungen.items():
+            if r == raum and d == datum:
+                belegt[slot] = f"gebucht von {name}"
     return belegt
 
 
@@ -107,6 +131,23 @@ def raum_buchen(raum: str, datum: str, uhrzeit: str, name: str):
     if not name:
         return f"Fehler: Bitte einen Namen angeben, auf den gebucht wird."
 
+    r = verbindung()
+    if r is not None:
+        if uhrzeit in BELEGUNG["raeume"].get(raum, {}).get(tag, {}):
+            belegt = _belegt(raum, datum)
+            frei = [s for s in SLOTS if s not in belegt]
+            return f"Fehler: {raum} ist am {datum} ({tag}) um {uhrzeit} belegt. Frei sind noch: {', '.join(frei) or 'keine'}."
+
+        schluessel = f"buchung:{raum}:{datum}:{uhrzeit}"
+        if r.set(schluessel, name, nx=True) or r.get(schluessel) == name:
+            return f"Gebucht: {raum} am {datum} ({tag}) um {uhrzeit} für {name}."
+
+        belegt = _belegt(raum, datum)
+        frei = [s for s in SLOTS if s not in belegt]
+        return f"Fehler: {raum} ist am {datum} ({tag}) um {uhrzeit} belegt. Frei sind noch: {', '.join(frei) or 'keine'}."
+
+    if buchungen.get((raum, datum, uhrzeit)) == name:
+        return f"Gebucht: {raum} am {datum} ({tag}) um {uhrzeit} für {name}."
     belegt = _belegt(raum, datum)
     if uhrzeit in belegt:
         frei = [s for s in SLOTS if s not in belegt]
@@ -135,8 +176,24 @@ def mensa_speiseplan(datum: str) -> str:
 async def zuruecksetzen(request: Request) -> PlainTextResponse:
     """Kein Werkzeug, nur für messen.py: alle Buchungen löschen,
     damit jede Messung mit derselben Raumbelegung startet."""
+    r = verbindung()
+    if r is not None:
+        schluessel = list(r.scan_iter("buchung:*"))
+        if schluessel:
+            r.delete(*schluessel)
     buchungen.clear()
     return PlainTextResponse("ok")
+
+
+@mcp.custom_route("/health", methods=["GET"])
+async def health(request: Request) -> JSONResponse:
+    r = verbindung()
+    try:
+        if r is not None:
+            r.ping()
+        return JSONResponse({"status": "ok"})
+    except Exception as e: 
+        return JSONResponse({"status": "fehler", "fehler": str(e)}, status_code=503)
 
 
 if __name__ == "__main__":
