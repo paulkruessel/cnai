@@ -42,7 +42,7 @@ spec:
       terminationGracePeriodSeconds: 120
       containers:
         - name: api
-          image: cnai-app:4.1
+          image: cnai-app:4.2
           imagePullPolicy: IfNotPresent
           args: ["api.py"]               # ENTRYPOINT im Dockerfile ist python
           # TODO 1c: Umgebung. Alle Einträge aus der ConfigMap campus-config,

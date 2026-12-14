@@ -45,7 +45,7 @@ from prompts import lade
 from sitzung import Sitzung, laden
 from speicher import Besetzt, sperre, verbindung
 
-VERSION = "1.0"  # Teil 3: für den Rollout auf 1.1 ändern und ein neues Image bauen
+VERSION = "1.1"  # Teil 3: für den Rollout auf 1.1 ändern und ein neues Image bauen
 POD = os.environ.get("HOSTNAME") or socket.gethostname()
 PROMPT = os.environ.get("PROMPT", "prompts/agent.v1.yaml")
 MIT_MEMORY = os.environ.get("MIT_MEMORY", "1") == "1"
