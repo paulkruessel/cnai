@@ -58,14 +58,15 @@ def _belegt(raum: str, datum: str) -> dict[str, str]:
     belegt = dict(plan.get(_wochentag(datum), {}))
     r = verbindung()
     if r is not None:
-        for schluessel in r.scan_iter("buchung:*"): _, r_key, d_key, slot = schluessel.split(":", 3)
-        if r_key == raum and d_key == datum:
-            name = r.get(schluessel)
-            if name:
-                belegt[slot] = f"gebucht von {name}"
+        for schluessel in r.scan_iter("buchung:*"):
+            _, r_key, d_key, slot = schluessel.split(":", 3)
+            if r_key == raum and d_key == datum:
+                name = r.get(schluessel)
+                if name:
+                    belegt[slot] = f"gebucht von {name}"
     else:
-        for (r, d, slot), name in buchungen.items():
-            if r == raum and d == datum:
+        for (r_key, d_key, slot), name in buchungen.items():
+            if r_key == raum and d_key == datum:
                 belegt[slot] = f"gebucht von {name}"
     return belegt
 
